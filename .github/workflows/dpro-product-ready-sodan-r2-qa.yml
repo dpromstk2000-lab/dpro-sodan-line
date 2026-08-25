@@ -1,0 +1,219 @@
+name: DPRO SODAN R2 External QA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dpro-product-ready-sodan-r2-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install QA dependencies
+        run: |
+          pip install requests playwright
+          playwright install --with-deps chromium
+
+      - name: Fresh HTTP and Chromium QA
+        run: |
+          mkdir -p r2_artifacts
+          python - <<'PY'
+          import json, os, re, time, base64
+          from urllib.parse import urljoin
+          import requests
+          from playwright.sync_api import sync_playwright
+
+          OUT = 'r2_artifacts'
+          WORKER = 'https://dpro-sodan-line-api.dpromstk2000.workers.dev'
+          ORIGIN = 'https://dpromstk2000-lab.github.io'
+          EXPECT_DB = '0.1.0'
+          EXPECT_FRONT = 'SODAN-13-R1-WEB-20260730'
+          R = {
+              'generatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+              'api': {}, 'cors': {}, 'owner': {}, 'line': {}, 'staff': {},
+              'browser': [], 'publicUrls': [], 'productSiteLinks': []
+          }
+
+          def req(method, url, **kw):
+              try:
+                  x = requests.request(method, url, timeout=30, allow_redirects=True, **kw)
+                  try:
+                      body = x.json()
+                  except Exception:
+                      body = x.text[:4000]
+                  return {'status': x.status_code, 'ok': x.ok, 'headers': dict(x.headers), 'body': body}
+              except Exception as e:
+                  return {'status': 0, 'ok': False, 'error': str(e)}
+
+          def has(obj, s):
+              return s in json.dumps(obj, ensure_ascii=False)
+
+          def jwt_meta(tok):
+              try:
+                  p = tok.split('.')[1] + '===' 
+                  d = json.loads(base64.urlsafe_b64decode(p).decode())
+                  return {
+                      'iat': d.get('iat'), 'exp': d.get('exp'),
+                      'ttlSeconds': (d.get('exp') - d.get('iat')) if d.get('iat') and d.get('exp') else None
+                  }
+              except Exception:
+                  return None
+
+          # Worker health / system-check / version contract
+          R['api']['health'] = req('GET', WORKER + '/api/health')
+          R['api']['systemCheck'] = req('GET', WORKER + '/api/system-check')
+          R['api']['versionContract'] = {
+              'databaseExpectedFound': has(R['api'], EXPECT_DB),
+              'frontendExpectedFound': has(R['api'], EXPECT_FRONT),
+              'productionGuardSignal': bool(re.search(r'production.?guard', json.dumps(R['api'], ensure_ascii=False), re.I))
+          }
+
+          # Explicit CORS allowlist
+          a = req('GET', WORKER + '/api/health', headers={'Origin': ORIGIN})
+          e = req('GET', WORKER + '/api/health', headers={'Origin': 'https://evil.example'})
+          acao = (a.get('headers') or {}).get('Access-Control-Allow-Origin') or (a.get('headers') or {}).get('access-control-allow-origin')
+          eacao = (e.get('headers') or {}).get('Access-Control-Allow-Origin') or (e.get('headers') or {}).get('access-control-allow-origin')
+          R['cors'] = {
+              'allowedStatus': a['status'], 'allowedAcao': acao,
+              'evilStatus': e['status'], 'evilAcao': eacao,
+              'pass': acao == ORIGIN and eacao not in ('*', 'https://evil.example')
+          }
+
+          # Owner auth: wrong code reject / demo login / bearer session
+          bad = req('POST', WORKER + '/api/auth/admin/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'adminCode': '0000', 'staffCode': 'DEMO-ADMIN'})
+          good = req('POST', WORKER + '/api/auth/admin/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'adminCode': '1234', 'staffCode': 'DEMO-ADMIN'})
+          token = (good.get('body') or {}).get('accessToken') if isinstance(good.get('body'), dict) else None
+          sess = admin = None
+          if token:
+              h = {'Origin': ORIGIN, 'Authorization': 'Bearer ' + token}
+              sess = req('GET', WORKER + '/api/auth/session', headers=h)
+              admin = req('GET', WORKER + '/api/admin/staff', headers=h)
+          R['owner'] = {
+              'badStatus': bad['status'], 'goodStatus': good['status'],
+              'sessionStatus': sess and sess['status'], 'adminProbeStatus': admin and admin['status'],
+              'jwt': jwt_meta(token) if token else None,
+              'passBasic': bad['status'] in (401,403) and good['status'] == 200 and bool(sess) and sess['status'] == 200 and bool(admin) and admin['status'] == 200
+          }
+
+          # LINE: invalid ID token must fail server-side; demo identity is explicit demo path
+          inv = req('POST', WORKER + '/api/member/session/start', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'idToken': 'not-a-valid-line-id-token'})
+          demo = req('POST', WORKER + '/api/member/session/start', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'demoLineUserId': 'U_DEMO_SODAN_CLIENT_001'})
+          R['line'] = {
+              'invalidIdTokenStatus': inv['status'], 'demoStatus': demo['status'],
+              'pass': inv['status'] in (400,401,403,422) and demo['status'] == 200
+          }
+
+          # Staff: individual login / allowed route / owner-only denial / invalid-token rejection
+          sb = req('POST', WORKER + '/api/auth/staff/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'staffCode': 'DEMO-STF-01', 'accessCode': '0000'})
+          sg = req('POST', WORKER + '/api/auth/staff/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'staffCode': 'DEMO-STF-01', 'accessCode': '1234'})
+          st = (sg.get('body') or {}).get('accessToken') if isinstance(sg.get('body'), dict) else None
+          dash = deny = None
+          if st:
+              h = {'Origin': ORIGIN, 'Authorization': 'Bearer ' + st}
+              dash = req('GET', WORKER + '/api/staff/dashboard', headers=h)
+              deny = req('GET', WORKER + '/api/admin/staff', headers=h)
+          invalid = req('GET', WORKER + '/api/staff/dashboard', headers={'Origin': ORIGIN, 'Authorization': 'Bearer invalid.invalid.invalid'})
+          R['staff'] = {
+              'badStatus': sb['status'], 'goodStatus': sg['status'],
+              'dashboardStatus': dash and dash['status'], 'ownerOnlyStatus': deny and deny['status'],
+              'invalidTokenStatus': invalid['status'], 'jwt': jwt_meta(st) if st else None,
+              'passBasic': sb['status'] in (401,403) and sg['status'] == 200 and bool(dash) and dash['status'] == 200 and bool(deny) and deny['status'] in (401,403) and invalid['status'] in (401,403)
+          }
+
+          # Public URL matrix
+          urls = [
+              ('Product Site', 'https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html'),
+              ('LIVE DEMO', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1'),
+              ('Official Site', 'https://dpro-shop.com/'),
+              ('Sales LP', 'https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-sodan.html'),
+              ('A4 HTML', 'https://dpromstk2000-lab.github.io/dpro-line-systems-site/flyer-sodan.html'),
+              ('A4 PDF', 'https://dpromstk2000-lab.github.io/dpro-line-systems-site/flyer-sodan.pdf')
+          ]
+          for n, u in urls:
+              x = req('GET', u)
+              R['publicUrls'].append({'name': n, 'url': u, 'status': x['status'], 'ok': x['ok'], 'contentType': (x.get('headers') or {}).get('Content-Type')})
+
+          # Product Site link integrity
+          try:
+              html = requests.get(urls[0][1], timeout=30).text
+              hs = []
+              for h in re.findall(r'href=[\"\']([^\"\'#]+)[\"\']', html, re.I):
+                  if h.startswith(('mailto:', 'tel:', 'javascript:')):
+                      continue
+                  u = urljoin(urls[0][1], h)
+                  if u not in hs:
+                      hs.append(u)
+              for u in hs[:80]:
+                  x = req('GET', u)
+                  R['productSiteLinks'].append({'url': u, 'status': x['status'], 'ok': x['ok']})
+          except Exception as ex:
+              R['productSiteLinks'].append({'url': 'PARSE', 'status': 0, 'ok': False, 'error': str(ex)})
+
+          # Required actual-HTTP Chromium widths
+          cases = [
+              ('owner_pc_1440', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1', 1440, 1000),
+              ('public_390', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1', 390, 844),
+              ('public_320', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1', 320, 720),
+              ('owner_ipad_1024', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/owner-ipad.html?demo=1', 1024, 768)
+          ]
+          with sync_playwright() as p:
+              b = p.chromium.launch(headless=True)
+              for name, url, w, h in cases:
+                  page = b.new_page(viewport={'width': w, 'height': h})
+                  pe, ce, rf = [], [], []
+                  page.on('pageerror', lambda e, pe=pe: pe.append(str(e)))
+                  page.on('console', lambda m, ce=ce: ce.append(m.text) if m.type == 'error' else None)
+                  page.on('requestfailed', lambda r, rf=rf: rf.append({'url': r.url, 'error': str(r.failure)}))
+                  status, nav = 0, None
+                  try:
+                      rr = page.goto(url, wait_until='networkidle', timeout=60000)
+                      status = rr.status if rr else 0
+                  except Exception as ex:
+                      nav = str(ex)
+                  page.wait_for_timeout(1000)
+                  try:
+                      m = page.evaluate("""() => {const t=document.body?.innerText||'';const h=document.documentElement?.innerHTML||'';return {horizontalOverflow:document.documentElement.scrollWidth>window.innerWidth+1,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,technicalText:/(service_role|SUPABASE_(URL|KEY)|DATABASE_URL|wrangler|stack trace|TypeError:|ReferenceError:)/i.test(t),secretExposure:/(service_role|eyJ[A-Za-z0-9_-]{40,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/.test(h)}}""")
+                  except Exception:
+                      m = {'horizontalOverflow': True, 'technicalText': True, 'secretExposure': True}
+                  page.screenshot(path=os.path.join(OUT, name + '.png'), full_page=True)
+                  ok = status == 200 and not nav and not m['horizontalOverflow'] and not pe and not ce and not rf and not m['technicalText'] and not m['secretExposure']
+                  R['browser'].append({'name': name, 'url': url, 'width': w, 'height': h, 'status': status, 'navError': nav, 'pageErrors': pe, 'consoleErrors': ce, 'failedRequests': rf, 'metrics': m, 'pass': ok})
+                  page.close()
+              b.close()
+
+          R['summary'] = {
+              'health': R['api']['health']['status'] == 200 and R['api']['health'].get('ok'),
+              'systemCheck': R['api']['systemCheck']['status'] == 200 and R['api']['systemCheck'].get('ok'),
+              'cors': R['cors']['pass'], 'owner': R['owner']['passBasic'], 'line': R['line']['pass'],
+              'staffBasic': R['staff']['passBasic'], 'browser': all(x['pass'] for x in R['browser']),
+              'publicUrls': all(x['ok'] for x in R['publicUrls']),
+              'productLinks': all(x['ok'] for x in R['productSiteLinks'])
+          }
+          with open(os.path.join(OUT, 'report.json'), 'w', encoding='utf-8') as f:
+              json.dump(R, f, ensure_ascii=False, indent=2)
+          print(json.dumps(R['summary'], ensure_ascii=False, indent=2))
+
+          # Do not hide evidence when a gate fails; artifact is always uploaded.
+          core = ['health', 'systemCheck', 'cors', 'owner', 'line', 'browser', 'publicUrls', 'productLinks']
+          if not all(R['summary'][k] for k in core):
+              raise SystemExit(2)
+          PY
+
+      - name: Upload R2 QA artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sodan-r2-external-qa
+          path: r2_artifacts
+          retention-days: 7
