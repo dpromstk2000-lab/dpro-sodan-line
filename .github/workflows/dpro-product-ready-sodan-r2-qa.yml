@@ -37,11 +37,17 @@ jobs:
           OUT = 'r2_artifacts'
           WORKER = 'https://dpro-sodan-line-api.dpromstk2000.workers.dev'
           ORIGIN = 'https://dpromstk2000-lab.github.io'
+          DEMO_ADMIN_CODE = '1234'  # explicit demo-only code; never a production fallback
+          EXPECT_WORKER = 'SODAN-12-R2-WORKER-20260825'
           EXPECT_DB = '0.1.0'
           EXPECT_FRONT = 'SODAN-13-R1-WEB-20260730'
+          EXPECT_AUTH_PATCH = 'SODAN-PRODUCT-READY-R2-AUTH-1'
+          EXPECT_CALENDAR_PATCH = 'SODAN-PRODUCT-READY-R2-CALENDAR-1'
+
           R = {
               'generatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-              'api': {}, 'cors': {}, 'owner': {}, 'line': {}, 'staff': {},
+              'api': {}, 'versionContract': {}, 'calendar': {}, 'authPatch': {},
+              'cors': {}, 'owner': {}, 'line': {}, 'staff': {},
               'browser': [], 'publicUrls': [], 'productSiteLinks': []
           }
 
@@ -51,84 +57,146 @@ jobs:
                   try:
                       body = x.json()
                   except Exception:
-                      body = x.text[:4000]
+                      body = x.text[:8000]
                   return {'status': x.status_code, 'ok': x.ok, 'headers': dict(x.headers), 'body': body}
               except Exception as e:
-                  return {'status': 0, 'ok': False, 'error': str(e)}
-
-          def has(obj, s):
-              return s in json.dumps(obj, ensure_ascii=False)
+                  return {'status': 0, 'ok': False, 'error': str(e), 'headers': {}, 'body': None}
 
           def jwt_meta(tok):
               try:
-                  p = tok.split('.')[1] + '===' 
+                  p = tok.split('.')[1]
+                  p += '=' * (-len(p) % 4)
                   d = json.loads(base64.urlsafe_b64decode(p).decode())
                   return {
-                      'iat': d.get('iat'), 'exp': d.get('exp'),
+                      'iat': d.get('iat'), 'exp': d.get('exp'), 'role': d.get('role'),
+                      'staffIdPresent': bool(d.get('staffId')),
+                      'sessionVersionPresent': isinstance(d.get('sessionVersion'), (int, float)),
                       'ttlSeconds': (d.get('exp') - d.get('iat')) if d.get('iat') and d.get('exp') else None
                   }
               except Exception:
                   return None
 
-          # Worker health / system-check / version contract
-          R['api']['health'] = req('GET', WORKER + '/api/health')
-          R['api']['systemCheck'] = req('GET', WORKER + '/api/system-check')
-          R['api']['versionContract'] = {
-              'databaseExpectedFound': has(R['api'], EXPECT_DB),
-              'frontendExpectedFound': has(R['api'], EXPECT_FRONT),
-              'productionGuardSignal': bool(re.search(r'production.?guard', json.dumps(R['api'], ensure_ascii=False), re.I))
+          def check_map(system_body):
+              if not isinstance(system_body, dict): return {}
+              return {str(x.get('key')): x for x in system_body.get('checks', []) if isinstance(x, dict)}
+
+          # Fresh Worker health / version / system-check
+          R['api']['health'] = req('GET', WORKER + '/api/health', headers={'Origin': ORIGIN})
+          R['api']['version'] = req('GET', WORKER + '/api/version', headers={'Origin': ORIGIN})
+          R['api']['systemCheck'] = req('GET', WORKER + '/api/system-check', headers={'Origin': ORIGIN})
+          hb = R['api']['health'].get('body') if isinstance(R['api']['health'].get('body'), dict) else {}
+          vb = R['api']['version'].get('body') if isinstance(R['api']['version'].get('body'), dict) else {}
+          sb = R['api']['systemCheck'].get('body') if isinstance(R['api']['systemCheck'].get('body'), dict) else {}
+          checks = check_map(sb)
+
+          # Actual public frontend version
+          cfg = req('GET', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/config.js')
+          cfg_text = cfg.get('body') if isinstance(cfg.get('body'), str) else ''
+          m = re.search(r'version\s*:\s*["\']([^"\']+)["\']', cfg_text)
+          actual_front = m.group(1) if m else None
+          db_actual = (((checks.get('database_system_check') or {}).get('actual') or {}).get('version'))
+          R['versionContract'] = {
+              'workerExpected': EXPECT_WORKER, 'workerActual': hb.get('workerVersion'),
+              'databaseExpected': EXPECT_DB, 'databaseActual': db_actual,
+              'frontendExpected': EXPECT_FRONT, 'frontendActual': actual_front,
+              'apiVersionWorker': vb.get('workerVersion'),
+              'apiVersionDatabaseExpected': vb.get('expectedDatabaseRuntimeVersion'),
+              'apiVersionFrontendExpected': vb.get('expectedFrontendVersion'),
+          }
+          R['versionContract']['pass'] = (
+              R['api']['health']['status'] == 200 and hb.get('ok') is True and
+              hb.get('workerVersion') == EXPECT_WORKER and vb.get('workerVersion') == EXPECT_WORKER and
+              vb.get('expectedDatabaseRuntimeVersion') == EXPECT_DB and db_actual == EXPECT_DB and
+              vb.get('expectedFrontendVersion') == EXPECT_FRONT and actual_front == EXPECT_FRONT and
+              (checks.get('version_contract') or {}).get('ok') is True
+          )
+
+          # Calendar and auth DB patches from Worker system-check evidence
+          dbcheck = (checks.get('database_system_check') or {}).get('actual') or {}
+          cal = dbcheck.get('calendar_patch') or {}
+          R['calendar'] = {
+              'databaseCheckOk': dbcheck.get('ok'),
+              'databaseSummary': dbcheck.get('summary'),
+              'calendarPatch': cal.get('patch_version'),
+              'calendarChecks': cal.get('checks'),
+              'pass': dbcheck.get('ok') is True and cal.get('ok') is True and cal.get('patch_version') == EXPECT_CALENDAR_PATCH
+          }
+          ap = (checks.get('product_ready_auth_patch') or {}).get('actual') or {}
+          R['authPatch'] = {
+              'patchVersion': ap.get('patch_version'), 'checks': ap.get('checks'),
+              'pass': (checks.get('product_ready_auth_patch') or {}).get('ok') is True and ap.get('patch_version') == EXPECT_AUTH_PATCH
           }
 
-          # Explicit CORS allowlist
+          # Explicit CORS allowlist: allowed origin exact echo; evil origin denied and never wildcard
           a = req('GET', WORKER + '/api/health', headers={'Origin': ORIGIN})
           e = req('GET', WORKER + '/api/health', headers={'Origin': 'https://evil.example'})
           acao = (a.get('headers') or {}).get('Access-Control-Allow-Origin') or (a.get('headers') or {}).get('access-control-allow-origin')
           eacao = (e.get('headers') or {}).get('Access-Control-Allow-Origin') or (e.get('headers') or {}).get('access-control-allow-origin')
+          cors_check = checks.get('cors') or {}
           R['cors'] = {
               'allowedStatus': a['status'], 'allowedAcao': acao,
               'evilStatus': e['status'], 'evilAcao': eacao,
-              'pass': acao == ORIGIN and eacao not in ('*', 'https://evil.example')
+              'systemCheck': cors_check,
+              'pass': a['status'] == 200 and acao == ORIGIN and e['status'] == 403 and eacao not in ('*', 'https://evil.example') and cors_check.get('ok') is True
           }
 
-          # Owner auth: wrong code reject / demo login / bearer session
+          # Owner: wrong code deny, demo code login, <=30m workforce token, live access, server revocation
           bad = req('POST', WORKER + '/api/auth/admin/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'adminCode': '0000', 'staffCode': 'DEMO-ADMIN'})
-          good = req('POST', WORKER + '/api/auth/admin/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'adminCode': '1234', 'staffCode': 'DEMO-ADMIN'})
+          good = req('POST', WORKER + '/api/auth/admin/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'adminCode': DEMO_ADMIN_CODE, 'staffCode': 'DEMO-ADMIN'})
           token = (good.get('body') or {}).get('accessToken') if isinstance(good.get('body'), dict) else None
-          sess = admin = None
+          meta = jwt_meta(token) if token else None
+          sess = admin = logout = stale = None
           if token:
               h = {'Origin': ORIGIN, 'Authorization': 'Bearer ' + token}
               sess = req('GET', WORKER + '/api/auth/session', headers=h)
               admin = req('GET', WORKER + '/api/admin/staff', headers=h)
+              logout = req('POST', WORKER + '/api/auth/logout', headers=h)
+              stale = req('GET', WORKER + '/api/auth/session', headers=h)
+          owner_cap = checks.get('owner_auth_capability') or {}
+          owner_actual = owner_cap.get('actual') or {}
           R['owner'] = {
-              'badStatus': bad['status'], 'goodStatus': good['status'],
+              'badStatus': bad['status'], 'goodStatus': good['status'], 'jwt': meta,
               'sessionStatus': sess and sess['status'], 'adminProbeStatus': admin and admin['status'],
-              'jwt': jwt_meta(token) if token else None,
-              'passBasic': bad['status'] in (401,403) and good['status'] == 200 and bool(sess) and sess['status'] == 200 and bool(admin) and admin['status'] == 200
+              'logoutStatus': logout and logout['status'], 'logoutBody': logout and logout.get('body'),
+              'staleAfterLogoutStatus': stale and stale['status'], 'capability': owner_cap,
           }
+          R['owner']['pass'] = (
+              bad['status'] in (401,403) and good['status'] == 200 and meta and meta.get('ttlSeconds') and 0 < meta['ttlSeconds'] <= 1800 and
+              meta.get('staffIdPresent') and meta.get('sessionVersionPresent') and
+              sess and sess['status'] == 200 and admin and admin['status'] == 200 and
+              logout and logout['status'] == 200 and isinstance(logout.get('body'), dict) and logout['body'].get('serverRevoked') is True and
+              stale and stale['status'] == 401 and owner_cap.get('ok') is True and
+              owner_actual.get('productionDemoCodeFallback') is False and owner_actual.get('serverRevocation') is True
+          )
 
-          # LINE: invalid ID token must fail server-side; demo identity is explicit demo path
+          # LINE: invalid token is server-side fail-close; when channel is configured it must be rejected by LINE verification.
           inv = req('POST', WORKER + '/api/member/session/start', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'idToken': 'not-a-valid-line-id-token'})
           demo = req('POST', WORKER + '/api/member/session/start', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'demoLineUserId': 'U_DEMO_SODAN_CLIENT_001'})
+          lc = checks.get('line_identity_verification') or {}
+          la = lc.get('actual') or {}
+          channel_configured = la.get('channelConfigured') is True
+          invalid_ok = inv['status'] in (400,401,403,422) if channel_configured else inv['status'] in (401,403,503)
           R['line'] = {
-              'invalidIdTokenStatus': inv['status'], 'demoStatus': demo['status'],
-              'pass': inv['status'] in (400,401,403,422) and demo['status'] == 200
+              'invalidIdTokenStatus': inv['status'], 'demoStatus': demo['status'], 'capability': lc,
+              'pass': invalid_ok and demo['status'] == 200 and lc.get('ok') is True and
+                      la.get('serverSidePostVerify') is True and la.get('expectedAudienceRequired') is True and
+                      la.get('verifiedSubjectRequired') is True and la.get('futureExpirationRequired') is True and
+                      la.get('rawLineUserIdProductionAuthority') is False and la.get('demoFallbackDemoOnly') is True and
+                      la.get('failClosedWithoutChannel') is True
           }
 
-          # Staff: individual login / allowed route / owner-only denial / invalid-token rejection
-          sb = req('POST', WORKER + '/api/auth/staff/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'staffCode': 'DEMO-STF-01', 'accessCode': '0000'})
-          sg = req('POST', WORKER + '/api/auth/staff/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'staffCode': 'DEMO-STF-01', 'accessCode': '1234'})
-          st = (sg.get('body') or {}).get('accessToken') if isinstance(sg.get('body'), dict) else None
-          dash = deny = None
-          if st:
-              h = {'Origin': ORIGIN, 'Authorization': 'Bearer ' + st}
-              dash = req('GET', WORKER + '/api/staff/dashboard', headers=h)
-              deny = req('GET', WORKER + '/api/admin/staff', headers=h)
+          # Staff: public QA never receives STAFF_ACCESS_CODE. Worker executes guarded demo self-test internally.
+          wrong = req('POST', WORKER + '/api/auth/staff/login', headers={'Origin': ORIGIN, 'Content-Type': 'application/json'}, json={'staffCode': 'DEMO-STF-01', 'accessCode': '0000'})
+          selftest = req('POST', WORKER + '/api/product-ready/staff-authority-self-test', headers={'Origin': ORIGIN, 'X-DPRO-Admin-Code': DEMO_ADMIN_CODE})
           invalid = req('GET', WORKER + '/api/staff/dashboard', headers={'Origin': ORIGIN, 'Authorization': 'Bearer invalid.invalid.invalid'})
+          stbody = selftest.get('body') if isinstance(selftest.get('body'), dict) else {}
+          sr = stbody.get('results') if isinstance(stbody.get('results'), dict) else {}
+          required_staff_bools = ['individualLogin','wrongSharedDemoCodeRejected','allowedStaffSession','assignedScopeDenied','ownerOnlyDenied','revokedTokenDenied','staleRoleTokenDenied','deactivatedTokenDenied','criticalAuditWritten']
           R['staff'] = {
-              'badStatus': sb['status'], 'goodStatus': sg['status'],
-              'dashboardStatus': dash and dash['status'], 'ownerOnlyStatus': deny and deny['status'],
-              'invalidTokenStatus': invalid['status'], 'jwt': jwt_meta(st) if st else None,
-              'passBasic': sb['status'] in (401,403) and sg['status'] == 200 and bool(dash) and dash['status'] == 200 and bool(deny) and deny['status'] in (401,403) and invalid['status'] in (401,403)
+              'wrongAccessStatus': wrong['status'], 'invalidTokenStatus': invalid['status'],
+              'selfTestStatus': selftest['status'], 'selfTest': stbody,
+              'pass': wrong['status'] in (401,403) and invalid['status'] in (401,403) and selftest['status'] == 200 and stbody.get('ok') is True and
+                      all(sr.get(k) is True for k in required_staff_bools) and isinstance(sr.get('sessionTtlSeconds'), (int,float)) and 0 < sr['sessionTtlSeconds'] <= 1800
           }
 
           # Public URL matrix
@@ -148,19 +216,17 @@ jobs:
           try:
               html = requests.get(urls[0][1], timeout=30).text
               hs = []
-              for h in re.findall(r'href=[\"\']([^\"\'#]+)[\"\']', html, re.I):
-                  if h.startswith(('mailto:', 'tel:', 'javascript:')):
-                      continue
+              for h in re.findall(r'href=["\']([^"\'#]+)["\']', html, re.I):
+                  if h.startswith(('mailto:', 'tel:', 'javascript:')): continue
                   u = urljoin(urls[0][1], h)
-                  if u not in hs:
-                      hs.append(u)
+                  if u not in hs: hs.append(u)
               for u in hs[:80]:
                   x = req('GET', u)
                   R['productSiteLinks'].append({'url': u, 'status': x['status'], 'ok': x['ok']})
           except Exception as ex:
               R['productSiteLinks'].append({'url': 'PARSE', 'status': 0, 'ok': False, 'error': str(ex)})
 
-          # Required actual-HTTP Chromium widths
+          # Actual HTTP Chromium required widths
           cases = [
               ('owner_pc_1440', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1', 1440, 1000),
               ('public_390', 'https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1', 390, 844),
@@ -183,30 +249,27 @@ jobs:
                       nav = str(ex)
                   page.wait_for_timeout(1000)
                   try:
-                      m = page.evaluate("""() => {const t=document.body?.innerText||'';const h=document.documentElement?.innerHTML||'';return {horizontalOverflow:document.documentElement.scrollWidth>window.innerWidth+1,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,technicalText:/(service_role|SUPABASE_(URL|KEY)|DATABASE_URL|wrangler|stack trace|TypeError:|ReferenceError:)/i.test(t),secretExposure:/(service_role|eyJ[A-Za-z0-9_-]{40,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/.test(h)}}""")
+                      metrics = page.evaluate("""() => {const t=document.body?.innerText||'';const h=document.documentElement?.innerHTML||'';return {horizontalOverflow:document.documentElement.scrollWidth>window.innerWidth+1,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,technicalText:/(service_role|SUPABASE_(URL|KEY)|DATABASE_URL|wrangler|stack trace|TypeError:|ReferenceError:)/i.test(t),secretExposure:/(service_role|eyJ[A-Za-z0-9_-]{40,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/.test(h)}}""")
                   except Exception:
-                      m = {'horizontalOverflow': True, 'technicalText': True, 'secretExposure': True}
+                      metrics = {'horizontalOverflow': True, 'technicalText': True, 'secretExposure': True}
                   page.screenshot(path=os.path.join(OUT, name + '.png'), full_page=True)
-                  ok = status == 200 and not nav and not m['horizontalOverflow'] and not pe and not ce and not rf and not m['technicalText'] and not m['secretExposure']
-                  R['browser'].append({'name': name, 'url': url, 'width': w, 'height': h, 'status': status, 'navError': nav, 'pageErrors': pe, 'consoleErrors': ce, 'failedRequests': rf, 'metrics': m, 'pass': ok})
+                  ok = status == 200 and not nav and not metrics['horizontalOverflow'] and not pe and not ce and not rf and not metrics['technicalText'] and not metrics['secretExposure']
+                  R['browser'].append({'name': name, 'url': url, 'width': w, 'height': h, 'status': status, 'navError': nav, 'pageErrors': pe, 'consoleErrors': ce, 'failedRequests': rf, 'metrics': metrics, 'pass': ok})
                   page.close()
               b.close()
 
           R['summary'] = {
-              'health': R['api']['health']['status'] == 200 and R['api']['health'].get('ok'),
-              'systemCheck': R['api']['systemCheck']['status'] == 200 and R['api']['systemCheck'].get('ok'),
-              'cors': R['cors']['pass'], 'owner': R['owner']['passBasic'], 'line': R['line']['pass'],
-              'staffBasic': R['staff']['passBasic'], 'browser': all(x['pass'] for x in R['browser']),
-              'publicUrls': all(x['ok'] for x in R['publicUrls']),
+              'health': R['api']['health']['status'] == 200 and hb.get('ok') is True and hb.get('workerVersion') == EXPECT_WORKER,
+              'systemCheck': R['api']['systemCheck']['status'] == 200 and sb.get('ok') is True and (sb.get('summary') or {}).get('failed') == 0,
+              'versionContract': R['versionContract']['pass'], 'calendar': R['calendar']['pass'], 'authPatch': R['authPatch']['pass'],
+              'cors': R['cors']['pass'], 'owner': R['owner']['pass'], 'line': R['line']['pass'], 'staff': R['staff']['pass'],
+              'browser': all(x['pass'] for x in R['browser']), 'publicUrls': all(x['ok'] for x in R['publicUrls']),
               'productLinks': all(x['ok'] for x in R['productSiteLinks'])
           }
           with open(os.path.join(OUT, 'report.json'), 'w', encoding='utf-8') as f:
               json.dump(R, f, ensure_ascii=False, indent=2)
           print(json.dumps(R['summary'], ensure_ascii=False, indent=2))
-
-          # Do not hide evidence when a gate fails; artifact is always uploaded.
-          core = ['health', 'systemCheck', 'cors', 'owner', 'line', 'browser', 'publicUrls', 'productLinks']
-          if not all(R['summary'][k] for k in core):
+          if not all(R['summary'].values()):
               raise SystemExit(2)
           PY
 
