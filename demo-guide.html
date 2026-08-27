@@ -57,193 +57,46 @@ a{color:inherit}.page{width:min(1140px,calc(100% - 24px));margin:0 auto;padding:
     <a class="button button-ghost" id="primaryDemoLink">まず体験する</a>
   </div>
 </section>
-
 <div class="notice" id="notice"></div>
-
 <section class="demo-info" id="quickInfo" aria-label="デモ利用情報"></section>
-
-<div class="section-head">
-  <small>CHOOSE A SCREEN</small>
-  <h2>確認する画面を選択</h2>
-  <p id="screenIntro"></p>
-</div>
-
+<div class="section-head"><small>CHOOSE A SCREEN</small><h2>確認する画面を選択</h2><p id="screenIntro"></p></div>
 <section class="grid" id="screenGrid"></section>
-
-<div class="section-head">
-  <small>RECOMMENDED JOURNEY</small>
-  <h2>おすすめの確認順</h2>
-  <p id="journeyIntro"></p>
-</div>
+<div class="section-head"><small>RECOMMENDED JOURNEY</small><h2>おすすめの確認順</h2><p id="journeyIntro"></p></div>
 <section class="flow"><div class="flow-grid" id="flowGrid"></div></section>
-
 <div class="footer" id="footer"></div>
 </main>
-
 <script>
-/*
-  DPRO LIVE DEMO COMMON TEMPLATE V1.0
-  ------------------------------------------------------------
-  変更してよいのは CONFIG の値とCSS変数のブランド色のみ。
-  DOM骨格・セクション順・公開注意・CHOOSE A SCREEN・
-  RECOMMENDED JOURNEYはCOMMON TEMPLATE V1.0 LOCK対象。
-*/
-const CONFIG = {
-  "systemName": "DPRO SODAN｜相談支援",
-  "pageTitle": "DPRO SODAN｜相談支援｜公開操作デモ・画面一覧",
-  "heroCopy": "本人・家族の初回相談・面談希望から、本人／家族ポータル、担当案件、計画・提出、モニタリングと期限管理までを5ステップで確認できます。",
-  "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html",
-  "primaryDemoUrl": "https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1",
-  "notice": "公開デモでは実在する氏名・電話・生年月日・障害福祉／医療／教育情報・支援内容・提出書類を入力せず、必ず架空の内容を使用してください。このデモは緊急通報・24時間対応窓口ではありません。",
-  "screenIntro": "最初に01を確認し、その後おすすめ順に進むと、実際の利用者側と事業所側の流れを短時間で確認できます。",
-  "journeyIntro": "この順番で確認すると、相談受付から案件・現場・書類・期限管理までのつながりを確認できます。",
-  "adminCode": "1234",
-  "quickInfo": [
-    {
-      "label": "CUSTOMER FLOW",
-      "text": "01 本人・家族の初回相談から開始"
-    },
-    {
-      "label": "DEMO INFO",
-      "text": "管理PCはデモ管理コード1234"
-    },
-    {
-      "label": "SCREEN STRUCTURE",
-      "text": "4画面・5ステップで相談→モニタリング"
-    }
+/* DPRO LIVE DEMO COMMON TEMPLATE V1.0 - DOM骨格・セクション順・公開注意・CHOOSE A SCREEN・RECOMMENDED JOURNEY LOCK */
+const CONFIG={
+  systemName:"DPRO SODAN｜相談支援",
+  pageTitle:"DPRO SODAN｜相談支援｜公開操作デモ・画面一覧",
+  heroCopy:"本人・家族の初回相談・面談希望から、本人／家族ポータル、担当案件、計画・提出、モニタリングと期限管理までを5ステップで確認できます。",
+  officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html",
+  primaryDemoUrl:"https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1",
+  notice:"公開デモでは実在する氏名・電話・生年月日・障害福祉／医療／教育情報・支援内容・提出書類を入力せず、必ず架空の内容を使用してください。このデモは緊急通報・24時間対応窓口ではありません。",
+  screenIntro:"最初に01を確認し、その後おすすめ順に進むと、実際の利用者側と事業所側の流れを短時間で確認できます。",
+  journeyIntro:"この順番で確認すると、相談受付から案件・現場・書類・期限管理までのつながりを確認できます。",
+  adminCode:"1234",
+  quickInfo:[
+    {label:"CUSTOMER FLOW",text:"01 本人・家族の初回相談から開始"},
+    {label:"DEMO INFO",text:"管理PCはデモ管理コード1234"},
+    {label:"SCREEN STRUCTURE",text:"4画面・5ステップで相談→モニタリング"}
   ],
-  "screens": [
-    {
-      "step": "01 / PRIMARY EXPERIENCE",
-      "title": "本人・家族｜初回相談・面談希望",
-      "description": "本人・家族・関係機関から相談内容、希望連絡方法、第3希望までの面談日時を送る公開入口です。",
-      "tags": [
-        "初回相談",
-        "面談希望",
-        "本人・家族"
-      ],
-      "note": "最初にここから確認します。緊急時の相談窓口ではありません。",
-      "url": "https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1",
-      "cta": "初回相談を体験",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"
-    },
-    {
-      "step": "02 / CLIENT PORTAL",
-      "title": "本人・家族｜面談・書類・モニタリング確認",
-      "description": "本人／家族ポータルで、面談・訪問予定、提出書類、次回モニタリング、事業所からの連絡を確認できます。",
-      "tags": [
-        "本人家族ポータル",
-        "提出書類",
-        "次回モニタリング"
-      ],
-      "note": "デモ利用者を選んで体験できます。内部メモなど非公開情報は表示対象外です。",
-      "url": "https://dpromstk2000-lab.github.io/dpro-sodan-line/member.html?demo=1",
-      "cta": "本人・家族画面を開く",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"
-    },
-    {
-      "step": "03 / IPAD OPERATIONS",
-      "title": "管理iPad｜相談受付・担当案件・期限アラート",
-      "description": "新しい相談、本日の面談・訪問、利用者・案件、期限・未対応アラートを現場寄りのiPad画面で確認します。",
-      "tags": [
-        "相談受付",
-        "担当案件",
-        "期限アラート"
-      ],
-      "note": "管理コード1234を入力して確認します。個人情報は架空データのみ使用してください。",
-      "url": "https://dpromstk2000-lab.github.io/dpro-sodan-line/owner-ipad.html?demo=1",
-      "cta": "iPad管理を開く",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"
-    },
-    {
-      "step": "04 / OWNER PLAN",
-      "title": "管理PC｜計画・提出管理",
-      "description": "利用者・案件から、アセスメント、計画案、正式計画、行政提出などの進行を管理します。",
-      "tags": [
-        "計画案",
-        "正式計画",
-        "行政提出"
-      ],
-      "note": "デモ管理コード1234。同じ管理PCの別メニューで05へ進みます。",
-      "url": "https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1",
-      "cta": "計画・提出を開く",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"
-    },
-    {
-      "step": "05 / SAME OWNER SCREEN",
-      "title": "管理PC｜モニタリング・期限管理",
-      "description": "同じ管理PCで、モニタリング予定・期限・実施記録・計画見直し判定・次回期限を管理します。",
-      "tags": [
-        "モニタリング",
-        "期限",
-        "計画見直し"
-      ],
-      "note": "SAME OWNER SCREEN：04と同じ実画面です。左メニュー「モニタリング」から確認します。",
-      "url": "https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1",
-      "cta": "モニタリングを開く",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"
-    }
+  screens:[
+    {step:"01 / PRIMARY EXPERIENCE",title:"本人・家族｜初回相談・面談希望",description:"本人・家族・関係機関から相談内容、希望連絡方法、第3希望までの面談日時を送る公開入口です。",tags:["初回相談","面談希望","本人・家族"],note:"最初にここから確認します。緊急時の相談窓口ではありません。",url:"https://dpromstk2000-lab.github.io/dpro-sodan-line/index.html?demo=1",cta:"初回相談を体験",officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"},
+    {step:"02 / CLIENT PORTAL",title:"本人・家族｜面談・書類・モニタリング確認",description:"本人／家族ポータルで、面談・訪問予定、提出書類、次回モニタリング、事業所からの連絡を確認できます。",tags:["本人家族ポータル","提出書類","次回モニタリング"],note:"デモ利用者を選んで体験できます。内部メモなど非公開情報は表示対象外です。",url:"https://dpromstk2000-lab.github.io/dpro-sodan-line/member.html?demo=1",cta:"本人・家族画面を開く",officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"},
+    {step:"03 / IPAD OPERATIONS",title:"管理iPad｜相談受付・担当案件・期限アラート",description:"新しい相談、本日の面談・訪問、利用者・案件、期限・未対応アラートを現場寄りのiPad画面で確認します。",tags:["相談受付","担当案件","期限アラート"],note:"管理コード1234を入力して確認します。個人情報は架空データのみ使用してください。",url:"https://dpromstk2000-lab.github.io/dpro-sodan-line/owner-ipad.html?demo=1",cta:"iPad管理を開く",officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"},
+    {step:"04 / OWNER PLAN",title:"管理PC｜計画・提出管理",description:"利用者・案件から、アセスメント、計画案、正式計画、行政提出などの進行を管理します。",tags:["計画案","正式計画","行政提出"],note:"デモ管理コード1234。同じ管理PCの別メニューで05へ進みます。",url:"https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1",cta:"計画・提出を開く",officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"},
+    {step:"05 / SAME OWNER SCREEN",title:"管理PC｜モニタリング・期限管理",description:"同じ管理PCで、モニタリング予定・期限・実施記録・計画見直し判定・次回期限を管理します。",tags:["モニタリング","期限","計画見直し"],note:"SAME OWNER SCREEN：04と同じ実画面です。左メニュー「モニタリング」から確認します。",url:"https://dpromstk2000-lab.github.io/dpro-sodan-line/owner.html?demo=1",cta:"モニタリングを開く",officialUrl:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/sodan.html"}
   ],
-  "journey": [
-    {
-      "step": "01",
-      "text": "初回相談・面談希望"
-    },
-    {
-      "step": "02",
-      "text": "本人・家族ポータル"
-    },
-    {
-      "step": "03",
-      "text": "担当案件を確認"
-    },
-    {
-      "step": "04",
-      "text": "計画・提出を管理"
-    },
-    {
-      "step": "05",
-      "text": "モニタリング・期限",
-      "sameScreen": true
-    }
-  ]
+  journey:[{step:"01",text:"初回相談・面談希望"},{step:"02",text:"本人・家族ポータル"},{step:"03",text:"担当案件を確認"},{step:"04",text:"計画・提出を管理"},{step:"05",text:"モニタリング・期限",sameScreen:true}]
 };
-
-document.documentElement.style.setProperty("--flow-cols", String(Math.min(CONFIG.journey.length, 7)));
-document.title = CONFIG.pageTitle;
-document.getElementById("heroTitle").innerHTML = `${CONFIG.systemName}<br>公開操作デモ・画面一覧`;
-document.getElementById("heroCopy").textContent = CONFIG.heroCopy;
-document.getElementById("officialLink").href = CONFIG.officialUrl;
-document.getElementById("primaryDemoLink").href = CONFIG.primaryDemoUrl;
-document.getElementById("notice").textContent = CONFIG.notice;
-document.getElementById("screenIntro").textContent = CONFIG.screenIntro;
-document.getElementById("journeyIntro").textContent = CONFIG.journeyIntro;
-document.getElementById("footer").textContent = `${CONFIG.systemName}｜PUBLIC OPERATION DEMO V1.0`;
-
-document.getElementById("quickInfo").innerHTML = CONFIG.quickInfo.map(x =>
-  `<div><small>${x.label}</small><strong>${x.text}</strong></div>`
-).join("");
-
-document.getElementById("screenGrid").innerHTML = CONFIG.screens.map(x => `
-  <article class="card">
-    <div class="card-number">${x.step}</div>
-    <h3>${x.title}</h3>
-    <p>${x.description}</p>
-    <div class="pills">${x.tags.map(t => `<span>${t}</span>`).join("")}</div>
-    <div class="card-note">${x.note}</div>
-    <div class="card-actions">
-      <a class="open" href="${x.url}">${x.cta}</a>
-      <a class="official" href="${x.officialUrl}">説明</a>
-    </div>
-  </article>
-`).join("");
-
-document.getElementById("flowGrid").innerHTML = CONFIG.journey.map(x => `
-  <div class="flow-step${x.sameScreen ? " same" : ""}">
-    <b>${x.step}${x.sameScreen ? " / SAME SCREEN" : ""}</b>
-    <strong>${x.text}</strong>
-  </div>
-`).join("");
+document.documentElement.style.setProperty("--flow-cols",String(Math.min(CONFIG.journey.length,7)));
+document.title=CONFIG.pageTitle;document.getElementById("heroTitle").innerHTML=`${CONFIG.systemName}<br>公開操作デモ・画面一覧`;document.getElementById("heroCopy").textContent=CONFIG.heroCopy;document.getElementById("officialLink").href=CONFIG.officialUrl;document.getElementById("primaryDemoLink").href=CONFIG.primaryDemoUrl;document.getElementById("notice").textContent=CONFIG.notice;document.getElementById("screenIntro").textContent=CONFIG.screenIntro;document.getElementById("journeyIntro").textContent=CONFIG.journeyIntro;document.getElementById("footer").textContent=`${CONFIG.systemName}｜PUBLIC OPERATION DEMO V1.0`;
+document.getElementById("quickInfo").innerHTML=CONFIG.quickInfo.map(x=>`<div><small>${x.label}</small><strong>${x.text}</strong></div>`).join("");
+document.getElementById("screenGrid").innerHTML=CONFIG.screens.map(x=>`<article class="card"><div class="card-number">${x.step}</div><h3>${x.title}</h3><p>${x.description}</p><div class="pills">${x.tags.map(t=>`<span>${t}</span>`).join("")}</div><div class="card-note">${x.note}</div><div class="card-actions"><a class="open" href="${x.url}">${x.cta}</a><a class="official" href="${x.officialUrl}">説明</a></div></article>`).join("");
+document.getElementById("flowGrid").innerHTML=CONFIG.journey.map(x=>`<div class="flow-step${x.sameScreen?" same":""}"><b>${x.step}${x.sameScreen?" / SAME SCREEN":""}</b><strong>${x.text}</strong></div>`).join("");
 </script>
+<script src="tutorial.js"></script>
 </body>
 </html>
