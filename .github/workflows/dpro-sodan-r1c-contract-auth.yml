@@ -1,0 +1,170 @@
+name: SODAN R1C iPad and system check contract authentication QA
+'on':
+  push:
+    branches:
+    - main
+    paths:
+    - .github/workflows/dpro-sodan-r1c-contract-auth.yml
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: dpro-sodan-r1c-auth-parity
+  cancel-in-progress: false
+jobs:
+  qa:
+    if: github.repository == 'dpromstk2000-lab/dpro-sodan-line'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: main
+        fetch-depth: 0
+    - name: Patch only verified iPad and system check sources
+      run: |
+        set -euo pipefail
+        python3 - <<'PYTHON'
+        from pathlib import Path
+        import re, subprocess
+
+        def once(s,a,b):
+            if s.count(a)!=1: raise RuntimeError('unexpected anchor: '+a[:100]+' count='+str(s.count(a)))
+            return s.replace(a,b,1)
+
+        def replace_options(s,id,options):
+            pattern=r'(<select\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>)[\s\S]*?(</select>)'
+            s,n=re.subn(pattern,lambda m:m[1]+options+m[2],s)
+            if n!=1: raise RuntimeError('unexpected select '+id)
+            return s
+
+        def patch_file(path,expected):
+            p=Path(path); actual=subprocess.check_output(['git','hash-object',path],text=True).strip()
+            if actual!=expected: raise RuntimeError(path+' changed upstream; refuse to overwrite '+actual)
+            s=p.read_text(encoding='utf-8')
+            cfg='cfg' if path=='owner-ipad.html' else 'C'
+            field='<div class="r1c-contract-field"><label for="r1cContractStaff">管理者職員コード（DEMOでは空欄可）</label><input id="r1cContractStaff" class="control" type="text" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="契約先指定の職員コード"></div><p id="r1cContractHint" class="muted hidden">デモ管理コード：1234</p>'
+            css='<style id="sodan-r1c-auth-parity">.r1c-contract-field{display:grid;gap:6px;margin:12px 0}.r1c-contract-field label{font-weight:700}.r1c-contract-field input{box-sizing:border-box;width:100%;min-height:44px;padding:9px 12px;border:1px solid #94adb2;border-radius:9px;background:white;color:#153e52}#r1cContractHint{margin:8px 0}</style>\n'
+            s=once(s,'</head>',css+'</head>')
+            if path=='owner-ipad.html':
+                s=once(s,'      <button class="btn primary" style="width:100%" type="submit">ログイン</button>',field+'\n      <button class="btn primary" style="width:100%" type="submit">ログイン</button>')
+                s=once(s,'class="admin-code-mask" type="text" inputmode="numeric"','class="admin-code-mask" type="password" inputmode="text"')
+            else:
+                s=once(s,'<button id="loginButton" class="primary wide" type="button">ログインして検査</button>',field+'<button id="loginButton" class="primary wide" type="button">ログインして検査</button>')
+                s=once(s,'id="adminCode" class="control mask" autocomplete="one-time-code"','id="adminCode" class="control mask" type="password" autocomplete="off" maxlength="32"')
+            helper="function r1cContractStaffCode(){const v=$('r1cContractStaff').value.trim().toUpperCase();if(!v&&"+cfg+".environment!=='demo')throw new Error('管理者職員コードを入力してください。');return v||'DEMO-ADMIN';}"
+            # This is only a UI hint; the server is the authority for production access.
+            helper+="$('r1cContractHint').classList.toggle('hidden',"+cfg+".environment!=='demo');"
+            s=once(s,"staffCode:'DEMO-ADMIN'","staffCode:r1cContractStaffCode()")
+            if path=='owner-ipad.html':
+                s=once(s,'  async function login(code){', '  '+helper+'\n  async function login(code){if(!code)throw new Error(\'管理コードを入力してください。\');')
+                s=once(s,"state.session?.displayName||'山田 管理者'","state.session?.displayName||'管理者'")
+                s=once(s,"await login($('adminCode').value.trim());await initial()","await login($('adminCode').value.trim());$('adminCode').value='';await initial()")
+                s=once(s,'        <a href="owner.html">PC管理</a>','        <a href="owner.html">詳細管理（カレンダー・事業所設定・職員管理）</a>\n        <a href="system-check.html">SYSTEM CHECK</a>')
+                # Correct stale enums without inventing new workflow operations.
+                case_opts=[('new_consultation','新規相談'),('contract_reviewing','契約確認中'),('contracted','契約済み'),('assessment_in_progress','アセスメント中'),('plan_draft_in_progress','計画案作成中'),('client_confirmation_waiting','本人確認待ち'),('submitted_to_municipality','行政提出済み'),('plan_finalized','計画確定'),('service_in_use','サービス利用中'),('monitoring_scheduled','モニタリング予定'),('on_hold','保留'),('closed','終了')]
+                inquiry_opts=[('new','新規'),('reviewing','確認中'),('contacting','連絡中'),('appointment_scheduled','面談確定'),('converted','案件化済み'),('referred','他機関紹介'),('closed','終了')]
+                options=lambda xs: ''.join('<option value="'+v+'">'+l+'</option>' for v,l in xs)
+                s=replace_options(s,'caseStatus',options([('active','進行中すべて'),('all','全件')]+case_opts))
+                s=replace_options(s,'editCaseStatus',options(case_opts))
+                s=replace_options(s,'inquiryStatus',options([('all','すべて')]+inquiry_opts))
+                s=replace_options(s,'editInquiryStatus',options(inquiry_opts))
+                # Refuse empty/unknown values instead of sending a broken status.
+                s=once(s,"const c=state.currentCase.case,b=$('saveCase');b.disabled=true;","const c=state.currentCase.case,b=$('saveCase');if(!$('editCaseStatus').value){status('globalStatus','案件状態を確認してください。','error');return;}b.disabled=true;")
+                s=once(s,"const i=state.currentInquiry,b=$('saveInquiry');b.disabled=true;","const i=state.currentInquiry,b=$('saveInquiry');if(!$('editInquiryStatus').value){status('globalStatus','相談状態を確認してください。','error');return;}b.disabled=true;")
+            else:
+                s=once(s,'async function login(){',helper+'async function login(){')
+                s=once(s,'<section class="card" style="margin-top:13px"><h2>デモ基本データを準備</h2>','<section id="r1cDemoPreparePanel" class="card hidden" style="margin-top:13px"><h2>デモ基本データを準備</h2>')
+                s=once(s,"function demoReady(){return $('demoCheck').checked", "let r1cDemoVerified=false;function demoReady(){return r1cDemoVerified&&$('demoCheck').checked")
+                s=once(s,"async function run(){const b=$('runCheck');", "async function run(){r1cDemoVerified=false;$('r1cDemoPreparePanel').classList.add('hidden');updateDemo();const b=$('runCheck');")
+                s=once(s,"$('officeCode').textContent=h.officeCode||C.officeCode||'—';", "$('officeCode').textContent=h.officeCode||C.officeCode||'—';r1cDemoVerified=h.ok===true&&h.environment==='demo'&&h.officeCode==='dpro_sodan_demo'&&C.environment==='demo'&&C.officeCode==='dpro_sodan_demo';$('r1cDemoPreparePanel').classList.toggle('hidden',!r1cDemoVerified);updateDemo();")
+                s=once(s,"||'DPRO相談支援センター（デモ）';$('rawJson')", "||h.officeCode||'事業所';$('rawJson')")
+            if "staffCode:'DEMO-ADMIN'" in s: raise RuntimeError('fixed demo staff remains')
+            p.write_text(s,encoding='utf-8')
+            print('PATCH PASS',path)
+            # Compile every inline script (no code execution).
+            for i,m in enumerate(re.finditer(r'<script\b[^>]*>([\s\S]*?)</script>',s,re.I)):
+                if m[1].strip():
+                    tmp=Path('/tmp')/f'sodan-auth-{path}-{i}.js';tmp.write_text(m[1],encoding='utf-8');subprocess.run(['node','--check',str(tmp)],check=True)
+
+        if __name__=='__main__':
+            patch_file('owner-ipad.html','ca87e276bd05df89e331dbdf89ba4ad48a7bd330')
+            patch_file('system-check.html','8ac13ddde804d9e4117cea961db876e8083db24e')
+        PYTHON
+    - name: Isolated authentication browser QA
+      run: |
+        set -euo pipefail
+        mkdir -p /tmp/sodan-auth-qa
+        cat > /tmp/sodan-auth-qa/test.mjs <<'NODE'
+        import { chromium } from 'playwright';
+        import assert from 'node:assert/strict';
+        const browser=await chromium.launch({headless:true});
+        const base='http://127.0.0.1:8765';
+        let passed=0;
+        async function check(name,fn){await fn();passed++;console.log('PASS',name)}
+        async function fixture(path,mode){
+         const ctx=await browser.newContext({viewport:{width:1024,height:768}});
+         const page=await ctx.newPage(), requests=[], errors=[], rejected=[];
+         const officeCode=mode==='demo'?'dpro_sodan_demo':'qa_contract_only';
+         page.on('pageerror',e=>errors.push(e.message));
+         await page.route('**/*',async route=>{
+          const r=route.request(), u=new URL(r.url());
+          if(u.origin===base&&u.pathname==='/config.js')return route.fulfill({contentType:'application/javascript',body:'window.DPRO_CONFIG='+JSON.stringify({workerUrl:base,environment:mode,officeCode,version:'QA',timezone:'Asia/Tokyo'})});
+          if(u.origin!==base){rejected.push(r.url());return route.abort();}
+          if(!u.pathname.startsWith('/api/'))return route.continue();
+          const method=r.method(),p=u.pathname;
+          requests.push({path:p,method,body:r.postDataJSON()});
+          let data;
+          if(p==='/api/auth/admin/login'&&method==='POST')data={ok:true,accessToken:'fixture-token',session:{displayName:'QA 管理者',role:'administrator'}};
+          else if(method!=='GET'){rejected.push(p);return route.fulfill({status:403,json:{ok:false,message:'write blocked by QA'}});}
+          else if(p==='/api/auth/session')data={ok:true,session:{displayName:'QA 管理者',role:'administrator'}};
+          else if(p==='/api/admin/staff')data={ok:true,staff:[]};
+          else if(p==='/api/admin/dashboard')data={ok:true,dashboard:{counts:{newInquiries:1,activeInquiries:1,todayAppointments:0,pendingLineLinks:0,overdue:0},recentInquiries:[],todayAppointments:[],alerts:{}}};
+          else if(p==='/api/admin/inquiries')data={ok:true,inquiries:[]};
+          else if(p==='/api/admin/cases')data={ok:true,cases:[]};
+          else if(p==='/api/health')data={ok:true,environment:mode,officeCode};
+          else if(p==='/api/system-check')data={ok:true,workerVersion:'SODAN-R1C-OWNER-WRITE-GUARD-20261204',requiredDatabaseVersion:'SODAN-1',summary:{total:1,passed:1,failed:0},checks:[{key:'office',label:'事業所',ok:true,actual:{officeName:'QA事業所'}}]};
+          else {rejected.push(p);return route.fulfill({status:404,json:{ok:false,message:'unexpected route'}});}
+          return route.fulfill({status:200,json:data});
+         });
+         await page.goto(base+'/'+path);
+         await page.locator('#r1cContractStaff').waitFor({state:'visible'});
+         const login=async(staff,code)=>{await page.locator('#r1cContractStaff').fill(staff);await page.locator('#adminCode').fill(code);if(path==='owner-ipad.html')await page.locator('#loginForm button[type=submit]').click();else await page.locator('#loginButton').click();};
+         const assertClean=()=>{assert.deepEqual(errors,[]);assert.deepEqual(rejected,[]);assert.equal(requests.filter(x=>x.method!=='GET'&&x.path!=='/api/auth/admin/login').length,0);};
+         return {ctx,page,requests,login,assertClean};
+        }
+        try{
+         for(const path of ['owner-ipad.html','system-check.html']){
+          let f=await fixture(path,'demo');
+          await check(path+' demo login fallback',async()=>{assert(await f.page.locator('#r1cContractHint').isVisible());await f.login('','1234');await f.page.locator('#appView').waitFor({state:'visible'});assert.equal(f.requests.find(x=>x.path==='/api/auth/admin/login').body.staffCode,'DEMO-ADMIN');});
+          await check(path+' demo existing view',async()=>{if(path==='system-check.html'){await f.page.locator('#r1cDemoPreparePanel').waitFor({state:'visible'});assert(await f.page.locator('#prepareDemo').isDisabled());}else{assert.equal(await f.page.locator('#accountName').innerText(),'QA 管理者');await f.page.locator('[data-view=cases]').click();await f.page.locator('#caseStatus').waitFor({state:'visible'});assert.equal(await f.page.locator('#caseStatus').inputValue(),'active');assert(await f.page.locator('#caseStatus option[value=service_in_use]').count());}f.assertClean();});
+          await f.ctx.close();
+          f=await fixture(path,'production');
+          await check(path+' production blank staff rejected',async()=>{assert(!(await f.page.locator('#r1cContractHint').isVisible()));await f.login('','qa-password-not-real');await f.page.locator('#loginStatus').filter({hasText:'管理者職員コードを入力してください。'}).waitFor({state:'visible'});assert.equal(f.requests.filter(x=>x.path==='/api/auth/admin/login').length,0);});
+          await check(path+' production explicit staff code',async()=>{await f.login('qa-admin','qa-password-not-real');await f.page.locator('#appView').waitFor({state:'visible'});assert.equal(f.requests.find(x=>x.path==='/api/auth/admin/login').body.staffCode,'QA-ADMIN');if(path==='system-check.html'){await f.page.locator('#officeCode').filter({hasText:'qa_contract_only'}).waitFor();assert(!(await f.page.locator('#r1cDemoPreparePanel').isVisible()));assert(await f.page.locator('#prepareDemo').isDisabled());}else assert(await f.page.getByRole('link',{name:'SYSTEM CHECK'}).isVisible());f.assertClean();});
+          await f.ctx.close();
+         }
+         assert.equal(passed,8);console.log('R1C AUTH PARITY BROWSER MOCK QA 8/8 PASS');
+        }finally{await browser.close()}
+        NODE
+        python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/sodan-auth-http.log 2>&1 &
+        server_pid=$!
+        trap 'kill $server_pid || true' EXIT
+        cd /tmp/sodan-auth-qa
+        npm install --no-audit --no-fund playwright@1.51.1
+        npx playwright install --with-deps chromium
+        node test.mjs
+    - name: Commit only the two files after QA
+      run: |
+        set -euo pipefail
+        test "$(git diff --name-only | sort)" = "$(printf 'owner-ipad.html\nsystem-check.html')"
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        git add owner-ipad.html system-check.html
+        git commit -m 'SODAN R1C align iPad and system check contract authentication'
+        git push origin HEAD:main
+    - name: Request Pages rebuild
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh api --method POST repos/${{ github.repository }}/pages/builds
