@@ -31,12 +31,14 @@
     @media(max-width:1050px){.app{grid-template-columns:190px 1fr}.metrics{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}.side{padding:16px 10px}.brand{font-size:19px}}
     @media(max-width:760px){.app{display:block}.side{height:auto;position:static;padding:12px}.brand,.sub,.account{display:none}.nav{display:flex;overflow-x:auto;gap:6px}.nav button,.nav a{white-space:nowrap;padding:11px}.top{position:static;padding:13px}.top-actions .btn:first-child{display:none}.content{padding:10px}.metrics{grid-template-columns:repeat(2,1fr)}.metric b{font-size:25px}.filters{grid-template-columns:1fr}.facts{grid-template-columns:1fr}.grid{display:block}.grid>.card{margin-bottom:10px}}
   </style>
+<style id="sodan-r1c-auth-parity">.r1c-contract-field{display:grid;gap:6px;margin:12px 0}.r1c-contract-field label{font-weight:700}.r1c-contract-field input{box-sizing:border-box;width:100%;min-height:44px;padding:9px 12px;border:1px solid #94adb2;border-radius:9px;background:white;color:#153e52}#r1cContractHint{margin:8px 0}</style>
 </head>
 <body>
   <section id="loginView" class="login-wrap">
     <form id="loginForm" class="login">
       <h1>DPRO SODAN</h1><div class="muted">iPad管理画面</div>
-      <div class="code-row"><input id="adminCode" class="admin-code-mask" type="text" inputmode="numeric" autocomplete="off" name="sodan_ipad_admin_code_input" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="管理コード" aria-label="管理コード"><button id="clearCode" class="btn" type="button">削除</button></div>
+      <div class="code-row"><input id="adminCode" class="admin-code-mask" type="password" inputmode="text" autocomplete="off" name="sodan_ipad_admin_code_input" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="管理コード" aria-label="管理コード"><button id="clearCode" class="btn" type="button">削除</button></div>
+<div class="r1c-contract-field"><label for="r1cContractStaff">管理者職員コード（DEMOでは空欄可）</label><input id="r1cContractStaff" class="control" type="text" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="契約先指定の職員コード"></div><p id="r1cContractHint" class="muted hidden">デモ管理コード：1234</p>
       <button class="btn primary" style="width:100%" type="submit">ログイン</button>
       <div id="loginStatus" class="status"></div>
     </form>
@@ -49,7 +51,8 @@
         <button data-view="today" class="active">今日</button>
         <button data-view="inquiries">相談受付</button>
         <button data-view="cases">利用者・案件</button>
-        <a href="owner.html">PC管理</a>
+        <a href="owner.html">詳細管理（カレンダー・事業所設定・職員管理）</a>
+        <a href="system-check.html">SYSTEM CHECK</a>
       </nav>
       <div class="account"><div id="accountName">管理者</div><button id="logout" class="logout">ログアウト</button></div>
     </aside>
@@ -71,12 +74,12 @@
         </section>
 
         <section id="inquiriesView" class="hidden">
-          <div class="filters"><input id="inquiryQ" placeholder="氏名・電話・受付番号"><select id="inquiryStatus"><option value="">対応中すべて</option><option value="new">新規</option><option value="contacting">確認中</option><option value="converted">案件化済み</option></select><button id="searchInquiries" class="btn primary">表示</button></div>
+          <div class="filters"><input id="inquiryQ" placeholder="氏名・電話・受付番号"><select id="inquiryStatus"><option value="all">すべて</option><option value="new">新規</option><option value="reviewing">確認中</option><option value="contacting">連絡中</option><option value="appointment_scheduled">面談確定</option><option value="converted">案件化済み</option><option value="referred">他機関紹介</option><option value="closed">終了</option></select><button id="searchInquiries" class="btn primary">表示</button></div>
           <div class="grid"><div class="card"><h2>相談受付</h2><div id="inquiryList" class="list"></div></div><div class="card" id="inquiryDetail"><div class="empty">左の相談受付を選択してください。</div></div></div>
         </section>
 
         <section id="casesView" class="hidden">
-          <div class="filters"><input id="caseQ" placeholder="氏名・電話・利用者番号・案件番号"><select id="caseStatus"><option value="">進行中すべて</option><option value="new">新規相談</option><option value="assessment">アセスメント中</option><option value="plan_drafting">計画案作成中</option><option value="in_service">サービス利用中</option></select><button id="searchCases" class="btn primary">表示</button></div>
+          <div class="filters"><input id="caseQ" placeholder="氏名・電話・利用者番号・案件番号"><select id="caseStatus"><option value="active">進行中すべて</option><option value="all">全件</option><option value="new_consultation">新規相談</option><option value="contract_reviewing">契約確認中</option><option value="contracted">契約済み</option><option value="assessment_in_progress">アセスメント中</option><option value="plan_draft_in_progress">計画案作成中</option><option value="client_confirmation_waiting">本人確認待ち</option><option value="submitted_to_municipality">行政提出済み</option><option value="plan_finalized">計画確定</option><option value="service_in_use">サービス利用中</option><option value="monitoring_scheduled">モニタリング予定</option><option value="on_hold">保留</option><option value="closed">終了</option></select><button id="searchCases" class="btn primary">表示</button></div>
           <div class="grid"><div class="card"><h2>利用者・案件</h2><div id="caseList" class="list"></div></div><div class="card" id="caseDetail"><div class="empty">左の案件を選択してください。</div></div></div>
         </section>
         <div class="version" id="version"></div>
@@ -93,7 +96,8 @@
   const badge=v=>`<span class="badge">${esc(({new:'新規',contacting:'確認中',converted:'案件化済み',assessment:'アセスメント中',plan_drafting:'計画案作成中',in_service:'サービス利用中',normal:'通常',urgent:'緊急'}[v]||v||'—'))}</span>`;
   function status(id,msg,type='success'){const e=$(id);e.textContent=msg;e.className=`status show ${type}`;if(type==='success')setTimeout(()=>{if(e.textContent===msg)e.className='status'},3000)}
   async function api(path,opt={}){const h={'Content-Type':'application/json',...(state.token?{Authorization:`Bearer ${state.token}`}:{}) ,...(opt.headers||{})};const r=await fetch(API+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||d.message||`通信エラー ${r.status}`);return d}
-  async function login(code){const d=await api('/api/auth/admin/login',{method:'POST',body:{adminCode:code,staffCode:'DEMO-ADMIN'}});state.token=d.accessToken;state.session=d.session;sessionStorage.setItem('sodan_owner_token',state.token)}
+  function r1cContractStaffCode(){const v=$('r1cContractStaff').value.trim().toUpperCase();if(!v&&cfg.environment!=='demo')throw new Error('管理者職員コードを入力してください。');return v||'DEMO-ADMIN';}$('r1cContractHint').classList.toggle('hidden',cfg.environment!=='demo');
+  async function login(code){if(!code)throw new Error('管理コードを入力してください。');const d=await api('/api/auth/admin/login',{method:'POST',body:{adminCode:code,staffCode:r1cContractStaffCode()}});state.token=d.accessToken;state.session=d.session;sessionStorage.setItem('sodan_owner_token',state.token)}
   async function validate(){if(!state.token)return false;try{const d=await api('/api/auth/session');state.session=d.session;return true}catch{return false}}
   async function loadStaff(){const d=await api('/api/admin/staff');state.staff=d.staff||[]}
   const staffOptions=(selected='')=>'<option value="">未割当</option>'+state.staff.map(s=>`<option value="${esc(s.id)}" ${s.id===selected?'selected':''}>${esc(s.displayName)}</option>`).join('');
@@ -118,12 +122,12 @@
     $('inquiryDetail').innerHTML=`<div class="detail-head"><div><h2>${esc(i.inquiryNo)}</h2>${badge(i.status)}</div></div>
       <div class="facts"><div class="fact"><span>相談者</span><b>${esc(i.requesterName)}</b></div><div class="fact"><span>電話</span><b>${esc(i.requesterPhone||'—')}</b></div><div class="fact"><span>受付</span><b>${fmt(i.createdAt)}</b></div><div class="fact"><span>緊急度</span><b>${esc(i.urgency||'—')}</b></div></div>
       <div class="item">${esc(i.summary||'')}</div>
-      <div class="form" style="margin-top:12px"><label>状態<select id="editInquiryStatus"><option value="new">新規</option><option value="contacting">確認中</option><option value="converted">案件化済み</option></select></label><label>担当相談員<select id="editInquiryStaff">${staffOptions(i.assignedStaffId)}</select></label><label>対応記録<textarea id="editInquiryNote" placeholder="電話連絡、折返し、説明内容など"></textarea></label><button id="saveInquiry" class="btn primary">状態・担当を保存</button></div>`;
+      <div class="form" style="margin-top:12px"><label>状態<select id="editInquiryStatus"><option value="new">新規</option><option value="reviewing">確認中</option><option value="contacting">連絡中</option><option value="appointment_scheduled">面談確定</option><option value="converted">案件化済み</option><option value="referred">他機関紹介</option><option value="closed">終了</option></select></label><label>担当相談員<select id="editInquiryStaff">${staffOptions(i.assignedStaffId)}</select></label><label>対応記録<textarea id="editInquiryNote" placeholder="電話連絡、折返し、説明内容など"></textarea></label><button id="saveInquiry" class="btn primary">状態・担当を保存</button></div>`;
     $('editInquiryStatus').value=i.status;
     $('saveInquiry').onclick=saveInquiry;
   }
   async function saveInquiry(){
-    const i=state.currentInquiry,b=$('saveInquiry');b.disabled=true;
+    const i=state.currentInquiry,b=$('saveInquiry');if(!$('editInquiryStatus').value){status('globalStatus','相談状態を確認してください。','error');return;}b.disabled=true;
     try{await api(`/api/admin/inquiries/${i.id}/update`,{method:'POST',body:{lockVersion:i.lockVersion,status:$('editInquiryStatus').value,assignedStaffId:$('editInquiryStaff').value||null,contactNote:$('editInquiryNote').value.trim(),contactChannel:'internal',contactDirection:'internal'}});status('globalStatus','相談受付を更新しました。');await Promise.all([loadInquiries(),loadDashboard()]);await openInquiry(i.id)}catch(e){status('globalStatus',e.message,'error')}finally{b.disabled=false}
   }
   async function loadCases(){
@@ -136,13 +140,13 @@
     const d=await api(`/api/admin/cases/${id}`),c=d.case;state.currentCase=d;
     $('caseDetail').innerHTML=`<div class="detail-head"><div><h2>${esc(c.caseNo)}</h2>${badge(c.status)}</div></div>
       <div class="facts"><div class="fact"><span>利用者</span><b>${esc(c.client?.clientNo||'')} ${esc(c.client?.name||'')}</b></div><div class="fact"><span>電話</span><b>${esc(c.client?.phone||'—')}</b></div><div class="fact"><span>担当</span><b>${esc(c.assignedStaffName||'未割当')}</b></div><div class="fact"><span>次回期限</span><b>${fmt(c.nextActionDueAt)}</b></div></div>
-      <div class="form"><label>案件状態<select id="editCaseStatus"><option value="new">新規相談</option><option value="assessment">アセスメント中</option><option value="plan_drafting">計画案作成中</option><option value="in_service">サービス利用中</option></select></label><label>担当相談員<select id="editCaseStaff">${staffOptions(c.assignedStaffId)}</select></label><label>次の対応<input id="editCaseNext" value="${esc(c.nextAction||'')}"></label><label>次回対応期限<input id="editCaseDue" type="datetime-local"></label><button id="saveCase" class="btn primary">案件情報を保存</button></div>`;
+      <div class="form"><label>案件状態<select id="editCaseStatus"><option value="new_consultation">新規相談</option><option value="contract_reviewing">契約確認中</option><option value="contracted">契約済み</option><option value="assessment_in_progress">アセスメント中</option><option value="plan_draft_in_progress">計画案作成中</option><option value="client_confirmation_waiting">本人確認待ち</option><option value="submitted_to_municipality">行政提出済み</option><option value="plan_finalized">計画確定</option><option value="service_in_use">サービス利用中</option><option value="monitoring_scheduled">モニタリング予定</option><option value="on_hold">保留</option><option value="closed">終了</option></select></label><label>担当相談員<select id="editCaseStaff">${staffOptions(c.assignedStaffId)}</select></label><label>次の対応<input id="editCaseNext" value="${esc(c.nextAction||'')}"></label><label>次回対応期限<input id="editCaseDue" type="datetime-local"></label><button id="saveCase" class="btn primary">案件情報を保存</button></div>`;
     $('editCaseStatus').value=c.status;
     if(c.nextActionDueAt){const dte=new Date(c.nextActionDueAt);$('editCaseDue').value=new Date(dte.getTime()-dte.getTimezoneOffset()*60000).toISOString().slice(0,16)}
     $('saveCase').onclick=saveCase;
   }
   async function saveCase(){
-    const c=state.currentCase.case,b=$('saveCase');b.disabled=true;
+    const c=state.currentCase.case,b=$('saveCase');if(!$('editCaseStatus').value){status('globalStatus','案件状態を確認してください。','error');return;}b.disabled=true;
     try{await api(`/api/admin/cases/${c.id}/update`,{method:'POST',body:{lockVersion:c.lockVersion,status:$('editCaseStatus').value,assignedStaffId:$('editCaseStaff').value||null,secondaryStaffId:c.secondaryStaffId||null,nextAction:$('editCaseNext').value.trim(),nextActionDueAt:$('editCaseDue').value?new Date($('editCaseDue').value).toISOString():null,contractedOn:c.contractedOn||null,serviceStartedOn:c.serviceStartedOn||null,internalSummary:c.internalSummary||''}});status('globalStatus','案件情報を保存しました。');await Promise.all([loadCases(),loadDashboard()]);await openCase(c.id)}catch(e){status('globalStatus',e.message,'error')}finally{b.disabled=false}
   }
   function switchView(view){
@@ -154,11 +158,11 @@
     if(view==='cases')loadCases().catch(e=>status('globalStatus',e.message,'error'));
   }
   async function initial(){
-    $('accountName').textContent=state.session?.displayName||'山田 管理者';
+    $('accountName').textContent=state.session?.displayName||'管理者';
     await loadStaff();await loadDashboard();
     $('loginView').classList.add('hidden');$('appView').classList.remove('hidden')
   }
-  $('loginForm').onsubmit=async e=>{e.preventDefault();try{await login($('adminCode').value.trim());await initial()}catch(err){status('loginStatus',err.message,'error')}};
+  $('loginForm').onsubmit=async e=>{e.preventDefault();try{await login($('adminCode').value.trim());$('adminCode').value='';await initial()}catch(err){status('loginStatus',err.message,'error')}};
   $('clearCode').onclick=()=>{$('adminCode').value='';$('adminCode').focus()};
   $('logout').onclick=()=>{sessionStorage.removeItem('sodan_owner_token');location.reload()};
   $('pcLink').onclick=()=>location.href='owner.html';
