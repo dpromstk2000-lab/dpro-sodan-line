@@ -29,14 +29,15 @@ jobs:
           from pathlib import Path
           from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
           from threading import Thread
-          import os,json,fitz
+          import os,json,traceback
+          import pymupdf as fitz
           root=Path('qa-evidence').resolve();root.mkdir(exist_ok=True)
           class H(SimpleHTTPRequestHandler):
            def log_message(self,*a):pass
           server=ThreadingHTTPServer(('127.0.0.1',0),H);Thread(target=server.serve_forever,daemon=True).start();base=f'http://127.0.0.1:{server.server_port}/';out=[];blocked=[];errors=[]
           def test(name,f):
            try:f();out.append([name,'PASS']);print(name,'PASS',flush=True)
-           except Exception as e:out.append([name,'FAIL',str(e)[:450]]);print(name,'FAIL',str(e)[:450],flush=True)
+           except Exception as e:out.append([name,'FAIL',traceback.format_exc()]);print(name,'FAIL',traceback.format_exc(),flush=True)
           with sync_playwright() as p:
            b=p.chromium.launch(headless=True,args=['--no-sandbox']);c=b.new_context(viewport={'width':1440,'height':900});
            def route(r):
@@ -77,11 +78,11 @@ jobs:
            page.set_viewport_size({'width':1440,'height':900})
            for role in ['owner','ipad','staff','member','consult','check','demo']:
             def docs(role=role):
-             page.goto(base+'guide-center.html?role='+role);assert page.locator(f'[data-role="{role}"]').get_attribute('aria-pressed')=='true';n=page.locator('#toc button').count();assert n>=5
-             for i in range(n):page.locator('#toc button').nth(i).click();assert page.locator('#content h2').inner_text().startswith(str(i+1)+'.')
-             page.goto(base+'support-print.html?role='+role);page.evaluate('window.print=()=>window.printCount=(window.printCount||0)+1');
+             page.goto(base+'guide-center.html?role='+role);assert page.locator(f'[data-role="{role}"]').get_attribute('aria-pressed')=='true',(role,'role selection');n=page.locator('#toc button').count();assert n>=5,(role,'toc count',n)
+             for i in range(n):page.locator('#toc button').nth(i).click();assert page.locator('#content h2').inner_text().startswith(str(i+1)+'.'),(role,'guide heading',i,page.locator('#content h2').inner_text())
+             page.goto(base+'support-print.html?role='+role);page.evaluate('() => { window.printCount = 0; window.print = () => { window.printCount += 1; }; }');assert page.evaluate('window.printCount')==0, 'print counter initialization';
              for mode in ['quick','detail']:
-              page.locator('#'+mode).click();page.locator('#print').click();assert page.evaluate('window.printCount')==(1 if mode=='quick' else 2);f=root/f'{role}-{mode}.pdf';page.pdf(path=str(f),prefer_css_page_size=True);d=fitz.open(f);assert len(d)==1 if mode=='quick' else len(d)>=1;assert abs(d[0].rect.width-595)<3 and abs(d[0].rect.height-842)<3;assert all(len(x.get_text().strip())>30 for x in d);assert page.locator('.print-paper section').count()==(min(5,n) if mode=='quick' else n)
+              page.locator('#'+mode).click();page.locator('#print').click();assert page.evaluate('window.printCount')==(1 if mode=='quick' else 2),(role,mode,'printCount',page.evaluate('window.printCount'));f=root/f'{role}-{mode}.pdf';page.pdf(path=str(f),prefer_css_page_size=True);d=fitz.open(f);assert (len(d)==1 if mode=='quick' else len(d)>=1),(role,mode,'PDF page count',len(d));assert abs(d[0].rect.width-595)<3 and abs(d[0].rect.height-842)<3,(role,mode,'PDF size',str(d[0].rect));assert all(len(x.get_text().strip())>30 for x in d),(role,mode,'PDF text lengths',[len(x.get_text().strip()) for x in d]);assert page.locator('.print-paper section').count()==(min(5,n) if mode=='quick' else n),(role,mode,'section count',page.locator('.print-paper section').count(),n);d.close()
             test('guide/print '+role,docs)
            b.close()
           (root/'result.json').write_text(json.dumps({'tests':out,'blocked':blocked,'pageerrors':errors},ensure_ascii=False,indent=2));print('TOTAL',len(out),sum(x[1]=='PASS' for x in out),'blocked',len(blocked),'errors',errors[:10],flush=True)
