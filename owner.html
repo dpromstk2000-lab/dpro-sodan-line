@@ -108,11 +108,11 @@
         <button data-section="search">横断検索</button>
         <button data-section="staffManagement" type="button">職員管理</button><button data-section="office" type="button">事業所設定</button><button data-system-check-link type="button">SYSTEM CHECK</button>
       </nav>
-      <div class="side-bottom"><button class="secondary wide" type="button" data-r1b-guide>操作ガイド</button><p id="sessionName" class="session-name"></p><button id="logoutButton" class="secondary wide" type="button">ログアウト</button></div>
+      <div class="side-bottom"><p id="sessionName" class="session-name"></p><button id="logoutButton" class="secondary wide" type="button">ログアウト</button><button type="button" class="sodan-support-entry" data-sodan-support>操作サポート</button></div>
     </aside>
     <div class="content">
       <div class="tabs-mobile">
-        <button data-section="dashboard" class="active">今日</button><button data-section="calendar" type="button">カレンダー</button><button data-section="inquiries">相談受付</button><button data-section="cases">案件</button><button data-section="plans">計画</button><button data-section="monitorings">モニタリング</button><button data-section="documents">書類</button><button data-section="lineLinks">LINE連携</button><button data-section="manual">手動受付</button><button data-section="search">検索</button><button data-section="staffManagement" type="button">職員管理</button><button data-section="office" type="button">事業所設定</button><button data-system-check-link type="button">検査</button><button data-r1b-guide type="button">操作ガイド</button>
+        <button data-section="dashboard" class="active">今日</button><button data-section="calendar" type="button">カレンダー</button><button data-section="inquiries">相談受付</button><button data-section="cases">案件</button><button data-section="plans">計画</button><button data-section="monitorings">モニタリング</button><button data-section="documents">書類</button><button data-section="lineLinks">LINE連携</button><button data-section="manual">手動受付</button><button data-section="search">検索</button><button data-section="staffManagement" type="button">職員管理</button><button data-section="office" type="button">事業所設定</button><button data-system-check-link type="button">検査</button><button type="button" class="sodan-support-entry" data-sodan-support>操作サポート</button>
       </div>
       <header class="topbar"><div><h1 id="pageTitle">今日の管理</h1><p id="officeLabel">DPRO相談支援センター（デモ）</p></div><div class="topbar-actions"><button id="r1bBack" type="button" class="secondary r1b-back hidden">管理トップへ戻る</button><button id="refreshButton" class="secondary" type="button">最新情報に更新</button></div></header>
       <main class="main">
@@ -350,7 +350,7 @@ refresh=async function(){if(state.section==='calendar')return r1bCalendar();if(s
 const r1bOldDashboard=loadDashboard;
 loadDashboard=async function(){await r1bOldDashboard();const metrics=$('metrics').querySelectorAll('.metric');const actions=[()=>{$('inquiryStatus').value='new';switchSection('inquiries');},()=>{$('inquiryStatus').value='all';switchSection('inquiries');},()=>{r1b.date=r1bToday();r1b.mode='day';$('r1bKind').value='appointment';switchSection('calendar');},()=>{$('linkStatus').value='pending';switchSection('lineLinks');},()=>{$('alerts').scrollIntoView({block:'start',behavior:'smooth'});}];metrics.forEach((m,i)=>{if(!actions[i]||m.tagName==='BUTTON')return;const b=document.createElement('button');b.type='button';b.className=m.className+' r1b-metric';b.innerHTML=m.innerHTML;b.addEventListener('click',actions[i]);m.replaceWith(b);});};
 $('r1bBack').addEventListener('click',()=>switchSection('dashboard'));
-document.querySelectorAll('[data-r1b-guide]').forEach(b=>b.addEventListener('click',()=>{const launcher=document.querySelector('.dpro-guide-launcher');if(launcher)launcher.click();else location.href='guide-center.html';}));
+
 document.querySelectorAll('[data-r1b-mode]').forEach(b=>b.addEventListener('click',()=>{r1b.mode=b.dataset.r1bMode;r1bCalendar();}));
 $('r1bPrev').addEventListener('click',()=>{r1b.date=r1b.mode==='month'?r1bMonth(r1b.date,-1):r1bAdd(r1b.date,r1b.mode==='week'?-7:-1);r1bCalendar();});
 $('r1bNext').addEventListener('click',()=>{r1b.date=r1b.mode==='month'?r1bMonth(r1b.date,1):r1bAdd(r1b.date,r1b.mode==='week'?7:1);r1bCalendar();});

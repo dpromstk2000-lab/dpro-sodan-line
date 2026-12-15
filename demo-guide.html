@@ -97,6 +97,6 @@ document.getElementById("quickInfo").innerHTML=CONFIG.quickInfo.map(x=>`<div><sm
 document.getElementById("screenGrid").innerHTML=CONFIG.screens.map(x=>`<article class="card"><div class="card-number">${x.step}</div><h3>${x.title}</h3><p>${x.description}</p><div class="pills">${x.tags.map(t=>`<span>${t}</span>`).join("")}</div><div class="card-note">${x.note}</div><div class="card-actions"><a class="open" href="${x.url}">${x.cta}</a><a class="official" href="${x.officialUrl}">説明</a></div></article>`).join("");
 document.getElementById("flowGrid").innerHTML=CONFIG.journey.map(x=>`<div class="flow-step${x.sameScreen?" same":""}"><b>${x.step}${x.sameScreen?" / SAME SCREEN":""}</b><strong>${x.text}</strong></div>`).join("");
 </script>
-<script src="tutorial.js"></script>
+<p style="text-align:center;padding:12px"><a href="owner-demo.html">独立管理DEMO・操作チュートリアル（架空データ専用）</a> ｜ <a href="guide-center.html?role=demo" target="_blank" rel="noopener noreferrer">役割別操作ガイド</a></p>
 </body>
 </html>

@@ -14,13 +14,5 @@ window.DPRO_CONFIG = Object.freeze({
   timezone: "Asia/Tokyo"
 });
 
-// DPRO Tutorial Standard V1.1: additive UI-only loader. No business/API mutation.
-(()=>{
-  if(document.querySelector('script[data-dpro-tutorial-loader],script[src$="/tutorial.js"],script[src="tutorial.js"]')) return;
-  const current=document.currentScript;
-  const script=document.createElement('script');
-  script.src=new URL('tutorial.js',current?.src||location.href).href;
-  script.async=false;
-  script.dataset.dproTutorialLoader='1';
-  document.head.appendChild(script);
-})();
+// R13C support UI only; existing configuration above unchanged.
+(()=>{const script=document.createElement('script');script.src=new URL('sodan-support.js',document.currentScript?.src||location.href).href;script.defer=true;document.head.appendChild(script);})();
