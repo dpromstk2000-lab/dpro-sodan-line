@@ -1,0 +1,177 @@
+name: SODAN proposal R2 isolated capture
+'on':
+  push:
+    branches: ['proposal-sodan-capture-20261216']
+    paths: ['.github/workflows/sodan-proposal-capture-20261216.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'dpromstk2000-lab/dpro-sodan-line' && github.ref == 'refs/heads/proposal-sodan-capture-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dbc818deb4f0f488ec0ffd51dd5c45dc51ff631f
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: dpromstk2000-lab/dpro-line-systems-site
+          ref: cfbaf31566aa8da3aa63464ff3c7cb567f48387b
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install capture dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Capture isolated UI and audit
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          from datetime import datetime, timezone
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          from threading import Thread
+          from urllib.parse import urlsplit, parse_qs
+          import hashlib, json, subprocess, re, base64, traceback, os
+          from playwright.sync_api import sync_playwright
+          from PIL import Image
+          
+          SHA='dbc818deb4f0f488ec0ffd51dd5c45dc51ff631f'
+          LP_SHA='cfbaf31566aa8da3aa63464ff3c7cb567f48387b'
+          root=Path('source').resolve(); out=Path('capture').resolve(); out.mkdir(exist_ok=True)
+          assert subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()==SHA
+          assert subprocess.check_output(['git','-C','product','rev-parse','HEAD'],text=True).strip()==LP_SHA
+          assert subprocess.check_output(['git','-C',str(root),'hash-object','owner-demo.html'],text=True).strip()=='18f8a735aba30d6f6de7406550eb32f940fd6908'
+          assert subprocess.check_output(['git','-C','product','hash-object','lp-sodan.html'],text=True).strip()=='6722852e896c3059cf2bd3168a41a10b6469dfc8'
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*a,**k): super().__init__(*a,directory=str(root),**k)
+              def log_message(self,*a): pass
+              def do_POST(self): self.send_error(405)
+          server=ThreadingHTTPServer(('127.0.0.1',0),Handler); Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}'; log=[]; errors=[]; results=[]; images=[]; unexpected=[]
+          def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          def capture(p,name,role,condition):
+              p.wait_for_timeout(200); p.evaluate('document.fonts.ready'); p.wait_for_timeout(100)
+              f=out/(name+'.png'); p.screenshot(path=str(f),animations='disabled',full_page=True,timeout=15000)
+              with Image.open(f) as im: w,h=im.size
+              images.append(dict(file=f.name,sha256=digest(f),width=w,height=h,viewport=p.viewport_size,role=role,route=p.url.replace(base,'http://127.0.0.1:<port>'),source_sha=SHA,condition=condition,utc=datetime.now(timezone.utc).isoformat(),title=p.title()))
+          def check(name,fn):
+              try: fn(); results.append({'name':name,'pass':True})
+              except Exception as e: results.append({'name':name,'pass':False,'error':str(e)[:1000]})
+          def route_handler(route,fixture=False):
+              req=route.request; u=urlsplit(req.url); local=req.url.startswith(base+'/'); path=u.path
+              event={'method':req.method,'path':path,'host':u.netloc,'mode':'fixture' if fixture else 'isolated'}
+              if req.method not in ('GET','HEAD'):
+                  event['action']='blocked_non_get';log.append(event);route.abort();return
+              if local and not path.startswith('/api/'):
+                  if fixture and path=='/config.js':
+                      event['action']='mock_config';log.append(event);route.fulfill(content_type='application/javascript',body='window.DPRO_CONFIG='+json.dumps({'workerUrl':base,'environment':'demo','officeCode':'dpro_sodan_demo','version':'SODAN-13-R1-WEB-20260730','timezone':'Asia/Tokyo'}));return
+                  event['action']='local_file';log.append(event);route.continue_();return
+              if fixture and (local or u.hostname=='dpro-sodan-line-api.dpromstk2000.workers.dev') and path.startswith('/api/'):
+                  office={'office_name':'架空 相談支援事業所','office_code':'dpro_sodan_demo','is_demo':True,'production_guard':True,'updated_at':'2026-12-16T00:00:00Z'}
+                  settings={'business_hours':{k:([{'start':'09:00','end':'17:00'}] if i<5 else []) for i,k in enumerate(['mon','tue','wed','thu','fri','sat','sun'])},'closed_dates':[],'date_overrides':{},'appointment_unit_minutes':30,'minimum_lead_minutes':60,'maximum_booking_days':30,'member_portal_enabled':True,'emergency_notice':'架空データによる操作確認','updated_at':'2026-12-16T00:00:00Z'}
+                  staff=[{'id':'00000000-0000-4000-8000-000000000001','staff_code':'QA-ADMIN','display_name':'架空 管理者','role':'administrator','is_active':True,'can_view_all_clients':True,'session_version':1},{'id':'00000000-0000-4000-8000-000000000002','staff_code':'QA-1','display_name':'架空 相談員','role':'support_specialist','is_active':True,'can_view_all_clients':False,'session_version':1}]
+                  d={'/api/auth/session':{'session':{'displayName':'架空 管理者','role':'administrator'}},'/api/admin/staff':{'staff':[]},'/api/admin/dashboard':{'dashboard':{'counts':{'newInquiries':1,'activeInquiries':3,'todayAppointments':0,'pendingLineLinks':0,'overdue':5},'recentInquiries':[],'todayAppointments':[],'alerts':{'inquiries':[],'tasks':[],'documents':[],'monitorings':[]}}},'/api/admin/inquiries':{'inquiries':[]},'/api/admin/line-links':{'lineLinks':[]},'/api/admin/r1c/context':{'canWrite':False,'environment':'demo','officeCode':'dpro_sodan_demo','mode':'readonly'},'/api/admin/r1b/office':{'readOnly':True,'office':office,'settings':settings},'/api/admin/r1b/staff':{'readOnly':True,'staff':staff},'/api/admin/r1b/calendar':{'readOnly':True,'events':[]}}.get(path)
+                  if d is not None:
+                      event['action']='mock_get';log.append(event);route.fulfill(status=200,content_type='application/json',body=json.dumps({'ok':True,**d},ensure_ascii=False),headers={'Access-Control-Allow-Origin':base});return
+                  unexpected.append(path);event['action']='blocked_unknown_api'
+              else: event['action']='blocked_external_or_api'
+              log.append(event);route.abort()
+          
+          def context(b,w,h,fixture=False):
+              c=b.new_context(viewport={'width':w,'height':h},locale='ja-JP',timezone_id='Asia/Tokyo',service_workers='block',accept_downloads=False)
+              c.route('**/*',lambda r:route_handler(r,fixture));c.on('page',lambda p:p.on('pageerror',lambda e:errors.append(str(e))))
+              if fixture: c.add_init_script("sessionStorage.setItem('sodan_owner_token','LOCAL-QA-ONLY')")
+              p=c.new_page();p.set_default_timeout(5000);return c,p
+          
+          def login(p):
+              p.goto(base+'/owner-demo.html');p.locator('#code').fill('1234');p.locator('#enter').click();assert p.locator('#app').is_visible()
+          def nav(p,k):
+              p.locator('[data-go="'+k+'"]').click();assert p.locator('[data-go="'+k+'"]').get_attribute('class').startswith('active')
+              assert p.locator('#content').inner_text().strip()
+          ROLE='独立管理DEMO'; MODE='固定SHA・架空データ・ローカルブラウザ保存のみ・実APIなし'
+          menus=['dashboard','calendar','inquiries','cases','assessment','plans','monitorings','documents','lineLinks','manual','search','office','staff','member','check']
+          records=['inquiries','cases','assessment','plans','monitorings','documents','lineLinks']
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(headless=True,args=['--disable-background-networking','--disable-sync','--no-pings'])
+              c,p=context(b,1440,900)
+              check('demo login 1234',lambda:login(p))
+              for k in menus:
+                  def one(k=k):
+                      nav(p,k);capture(p,'demo-'+k,ROLE,MODE)
+                  check('menu '+k,one)
+              for k in records:
+                  def detail(k=k):
+                      nav(p,k);p.locator('[data-record]').first.click();assert p.locator('#detail').is_visible();capture(p,'detail-'+k,ROLE,MODE)
+                  check('detail '+k,detail)
+              for k in ('day','week','month'):
+                  def cal(k=k):
+                      nav(p,'calendar');p.locator('[data-mode="'+k+'"]').click();assert p.locator('[data-mode="'+k+'"]').get_attribute('class')=='active';capture(p,'calendar-'+k,ROLE,MODE)
+                  check('calendar '+k,cal)
+              def save_reload():
+                  nav(p,'manual');p.locator('#newname').fill('架空 QA相談者');p.locator('#newmemo').fill('隔離撮影用の架空相談');p.locator('#newsave').click();assert p.locator('#detail').is_visible();assert '架空 QA相談者' in p.locator('#detail').inner_text();capture(p,'operation-register',ROLE,MODE)
+                  p.locator('#rstatus').select_option(label='確認中');p.locator('#rmemo').fill('架空 QA更新済み');p.locator('#save').click();assert p.locator('#rmemo').input_value()=='架空 QA更新済み';capture(p,'operation-save',ROLE,MODE)
+                  p.reload();nav(p,'search');p.locator('#q').fill('架空 QA相談者');p.locator('#find').click();assert p.locator('#results button').count()>=1;capture(p,'operation-reload-search',ROLE,MODE)
+                  p.locator('#results button').first.click();assert p.locator('#rmemo').input_value()=='架空 QA更新済み';assert p.locator('#rstatus').input_value()=='確認中';capture(p,'operation-persisted',ROLE,MODE)
+                  p.locator('#convert').click();assert p.locator('#title').inner_text() in ('利用者・案件','相談受付');capture(p,'operation-convert',ROLE,MODE)
+              check('local register save reload search convert',save_reload)
+              def monitor_complete():
+                  nav(p,'monitorings');p.locator('[data-record]').first.click();p.locator('#rstatus').select_option(label='完了');p.locator('#save').click();assert p.locator('#rstatus').input_value()=='完了';capture(p,'operation-monitor-complete',ROLE,MODE)
+              check('monitor complete local',monitor_complete)
+              for w,h in [(1440,900),(768,1024),(390,844),(320,740)]:
+                  def responsive(w=w,h=h):
+                      cc,pp=context(b,w,h)
+                      try:
+                          login(pp);nav(pp,'dashboard');capture(pp,f'responsive-{w}',ROLE,MODE)
+                          pp.locator('[data-sodan-support]').click();assert pp.locator('dialog .sodan-support-card').count()==3;assert pp.locator('dialog').is_visible();capture(pp,f'support-{w}',ROLE,MODE)
+                          pp.locator('[data-tour]').click();assert pp.locator('.sodan-tour').is_visible();capture(pp,f'tour-{w}',ROLE,MODE)
+                          assert pp.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), 'horizontal overflow'
+                      finally: cc.close()
+                  check(f'responsive support {w}',responsive)
+              c.close()
+              for file,w,h,role in [('owner.html',1440,900,'管理者PC'),('owner-ipad.html',768,1024,'管理者iPad'),('staff.html',390,844,'職員'),('member.html',390,844,'本人・家族'),('index.html',390,844,'相談者入口')]:
+                  def entrance(file=file,w=w,h=h,role=role):
+                      cc,pp=context(b,w,h)
+                      try:
+                          response=pp.goto(base+'/'+file,wait_until='domcontentloaded');assert response and response.ok;assert pp.locator('body').inner_text().strip();capture(pp,'entry-'+file.replace('.html',''),role,'固定SHA・ログイン前／公開入口・実認証なし')
+                      finally: cc.close()
+                  check('entry '+file,entrance)
+              # Reuse existing R1C DEMO read-only contract shape; no live token and no POST.
+              for file,w,h in [('owner.html',1440,900),('owner-ipad.html',768,1024)]:
+                  def owner_fixture(file=file,w=w,h=h):
+                      cc,pp=context(b,w,h,True)
+                      try:
+                          pp.goto(base+'/'+file);pp.locator('#adminView:not(.hidden)').wait_for();pp.locator('#metrics .r1b-metric').first.wait_for();capture(pp,'fixture-'+file.replace('.html','')+'-dashboard','管理者','実UI・架空GET fixture・実認証なし')
+                          for k in ('calendar','office','staffManagement'):
+                              sel=pp.locator('[data-section="'+k+'"]:visible').first;sel.click();pp.locator('#section-'+k+'.active').wait_for();pp.wait_for_timeout(250);capture(pp,'fixture-'+file.replace('.html','')+'-'+k,'管理者','実UI・架空GET fixture・実認証なし')
+                      finally: cc.close()
+                  check('owner mock GET '+file,owner_fixture)
+              b.close()
+          
+          def cover():
+              lp=Path('product/lp-sodan.html').read_text(encoding='utf-8'); matches=re.findall(r'<img\b[^>]*>',lp,re.I); p1=[t for t in matches if 'SODAN P1 実写写真' in t];assert len(p1)==1
+              raw=re.search(r'src="data:image/jpeg;base64,([^\"]+)"',p1[0]).group(1); f=out/'cover-original.jpg';f.write_bytes(base64.b64decode(raw,validate=True))
+              with Image.open(f) as im: w,h=im.size;im.verify()
+              (out/'cover-source.json').write_text(json.dumps({'file':f.name,'sha256':digest(f),'width':w,'height':h,'source_sha':LP_SHA,'source_blob':'6722852e896c3059cf2bd3168a41a10b6469dfc8','path':'lp-sodan.html','alt':'SODAN P1 実写写真'},ensure_ascii=False,indent=2),encoding='utf-8')
+          check('official P1 cover original',cover)
+          server.shutdown()
+          (out/'image-manifest.json').write_text(json.dumps(images,ensure_ascii=False,indent=2),encoding='utf-8')
+          (out/'network-audit.json').write_text(json.dumps(log,ensure_ascii=False,indent=2),encoding='utf-8')
+          summary={'source_sha':SHA,'product_sha':LP_SHA,'results':results,'pass':sum(r['pass'] for r in results),'fail':sum(not r['pass'] for r in results),'image_count':len(images),'page_errors':errors,'unknown_mock_routes':unexpected,'blocked_non_get':sum(x['action']=='blocked_non_get' for x in log),'blocked_external_or_api':sum(x['action']=='blocked_external_or_api' for x in log),'external_forwarded':0,'limitations':['No real API, auth, LINE, production, real staff/member role authentication or role-to-role live data verification.','Owner fixture only GET; unknown routes blocked. No final proposal QA in this workflow.']}
+          (out/'result.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8'); print(json.dumps(summary,ensure_ascii=False,indent=2));assert summary['fail']==0 and not errors and not unexpected and summary['blocked_non_get']==0, 'Review capture logs; no formal pass'
+          PYTHON
+      - name: Upload capture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sodan-r2-capture-evidence
+          path: capture/
+          if-no-files-found: error
+          retention-days: 7
